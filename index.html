@@ -25,6 +25,7 @@
 
     <nav id="rail" class="pill" aria-label="Main">
       <button id="nav-library" title="Library" aria-label="Library" data-icon="grid"></button>
+      <button id="nav-shop" title="Shop" aria-label="Shop" data-icon="shop"></button>
       <button id="nav-import" title="Add games" aria-label="Add games" data-icon="import"></button>
       <button id="nav-delete" title="Delete this game" aria-label="Delete this game" data-icon="trash"></button>
     </nav>
@@ -60,6 +61,12 @@
       </div>
       <div id="grid"></div>
       <div id="picker" class="pill" role="toolbar" aria-label="Selected games"></div>
+    </section>
+
+    <section id="shop" class="page sheet" aria-labelledby="shop-title">
+      <div id="shop-wall" class="wall" aria-hidden="true"></div>
+      <div class="sheet-bar"><h1 id="shop-title">Shop</h1></div>
+      <div id="offers"></div>
     </section>
 
     <section id="settings" class="page sheet" aria-labelledby="settings-title">

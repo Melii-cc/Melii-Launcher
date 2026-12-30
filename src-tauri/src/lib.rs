@@ -5,14 +5,17 @@ mod engines;
 mod godot;
 mod groups;
 mod icon;
+mod info;
 mod logo;
 mod moving;
 mod popup;
+mod preview;
 mod share;
+mod shop;
 mod steam;
 
 use achievements::{Achievement, Tracker};
-use archive::Unpacked;
+use archive::{Listing, Unpacked};
 use groups::{Group, GroupKind};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -33,7 +36,7 @@ const NO_GODOT: &str = "Godot wasn't found. Choose your Godot .exe in Settings."
 const NO_STEAM: &str = "Steam wasn't found on this PC.";
 const NO_GAME: &str = "That game is no longer in your library.";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
+const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "jfif"];
 /// The launcher's languages, with the numbers Windows and the setup wizard use for them.
 const LANGUAGES: [(&str, &str); 5] = [("1033", "en"), ("1031", "de"), ("1036", "fr"), ("1045", "pl"), ("1041", "ja")];
 const SOUNDS: [&str; 5] = ["mp3", "wav", "ogg", "flac", "m4a"];
@@ -83,6 +86,12 @@ struct Game {
     last_played: Option<u64>,
     #[serde(default)]
     play_seconds: u64,
+    /// Which game of the shop this is, and which build of it.
+    shop_id: Option<String>,
+    shop_build: Option<String>,
+    /// The shop's description: a text, or one for each language.
+    #[serde(default)]
+    shop_text: serde_json::Value,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -132,6 +141,8 @@ struct GameView {
     source: Option<&'static str>,
     /// The description to show: ours, or else the project's.
     about: Option<String>,
+    /// What the game's own info file says.
+    info: Option<info::Info>,
     /// What "delete files" would move to the Recycle Bin.
     files: Vec<PathBuf>,
 }
@@ -335,6 +346,9 @@ impl Launcher {
             added: since_epoch().as_secs(),
             last_played: None,
             play_seconds: 0,
+            shop_id: None,
+            shop_build: None,
+            shop_text: serde_json::Value::Null,
         }
     }
 
@@ -359,6 +373,50 @@ impl Launcher {
         Ok(AddResult { added, ..Default::default() })
     }
 
+    /// Puts a game into the library, with its icon and art.
+    fn register(&self, id: &str, kind: Kind, path: PathBuf) {
+        let mut game = self.new_game(id, game_name(kind, &path), kind, path);
+        self.sync_art(&mut game);
+        self.library.lock().unwrap().games.push(game);
+    }
+
+    /// Picks up what a new version of a game changed.
+    fn replace(&self, id: &str, kind: Kind, path: PathBuf) -> Result<()> {
+        self.edit_game(id, |game| {
+            game.kind = kind;
+            game.path = path;
+            game.icon = self.make_icon(id, kind, &game.path).or(game.icon.take());
+            self.sync_art(game);
+            Ok(())
+        })
+    }
+
+    /// Adds a game the shop downloaded, just like a dropped .zip. Returns its id and whether it
+    /// was in the library already.
+    fn add_from_shop(&self, file: &Path, listing: &Listing) -> Result<(String, bool)> {
+        let (id, updated) = match archive::unpack(self, file, Some(listing))? {
+            Unpacked::New(kind, path) => {
+                let id = format!("{:x}-shop", since_epoch().as_micros());
+                self.register(&id, kind, path);
+                (id, false)
+            }
+            Unpacked::Update(id, kind, path) => {
+                self.replace(&id, kind, path)?;
+                (id, true)
+            }
+        };
+        self.edit_game(&id, |game| {
+            if !updated {
+                game.name = listing.title.into();
+            }
+            game.shop_id = Some(listing.id.into());
+            game.shop_build = Some(listing.build.into());
+            game.shop_text = listing.description.clone();
+            Ok(())
+        })?;
+        Ok((id, updated))
+    }
+
     fn add(&self, paths: Vec<PathBuf>) -> Result<AddResult> {
         let mut result = AddResult::default();
         let stamp = since_epoch().as_micros();
@@ -367,14 +425,10 @@ impl Launcher {
                 self.library.lock().unwrap().games.iter().any(|g| same_path(&g.path, path))
             };
             let found = if extension(&dropped) == "zip" && dropped.is_file() {
-                match archive::unpack(self, &dropped) {
+                match archive::unpack(self, &dropped, None) {
                     Ok(Unpacked::New(kind, path)) => Ok((kind, path)),
-                    Ok(Unpacked::Update(id)) => {
-                        self.edit_game(&id, |game| {
-                            game.icon = self.make_icon(&id, game.kind, &game.path).or(game.icon.take());
-                            self.sync_art(game);
-                            Ok(())
-                        })?;
+                    Ok(Unpacked::Update(id, kind, path)) => {
+                        self.replace(&id, kind, path)?;
                         result.updated.push(id);
                         continue;
                     }
@@ -396,9 +450,7 @@ impl Launcher {
                 }
             };
             let id = format!("{stamp:x}-{index}");
-            let mut game = self.new_game(&id, game_name(kind, &path), kind, path);
-            self.sync_art(&mut game);
-            self.library.lock().unwrap().games.push(game);
+            self.register(&id, kind, path);
             result.added.push(id);
         }
         self.save(&self.library.lock().unwrap())?;
@@ -410,11 +462,16 @@ impl Launcher {
         self.dir.join("games")
     }
 
-    /// The files that make up a game. Those in our own games folder have a folder to themselves.
-    fn files_of(&self, game: &Game) -> Vec<PathBuf> {
+    /// The folder a game has to itself, if it is in our own games folder.
+    fn own_folder(&self, path: &Path) -> Option<PathBuf> {
         let games = self.games_folder();
-        match game.path.ancestors().find(|folder| folder.parent() == Some(&games)) {
-            Some(folder) if folder.is_dir() => vec![folder.into()],
+        path.ancestors().find(|folder| folder.parent() == Some(&games)).map(Into::into)
+    }
+
+    /// The files that make up a game.
+    fn files_of(&self, game: &Game) -> Vec<PathBuf> {
+        match self.own_folder(&game.path) {
+            Some(folder) if folder.is_dir() => vec![folder],
             _ => game_files(game.kind, &game.path),
         }
     }
@@ -474,8 +531,8 @@ fn game_folder(kind: Kind, path: &Path) -> Option<&Path> {
     }
 }
 
-/// A game can bring its own art: `launcher_background.png` and `launcher_cover.png` (or .jpg,
-/// .webp...) in its folder. Godot projects can also use their boot splash, and Steam games
+/// A game can bring its own art: `bgl.png` or `launcher_background.png` for the background and
+/// `mil.png` or `launcher_cover.png` for the cover (or .jpg, .webp...) in its folder. Godot projects can also use their boot splash, and Steam games
 /// use the art Steam already keeps on this PC.
 fn game_art(game: &Game, what: &str) -> Option<PathBuf> {
     let folder = game_folder(game.kind, &game.path)?;
@@ -485,9 +542,10 @@ fn game_art(game: &Game, what: &str) -> Option<PathBuf> {
         (Kind::Steam, _) => steam::cover(&steam::root()?, game.steam_id?),
         _ => None,
     };
-    IMAGES
+    let names: &[&str] = if what == "background" { &["bgl", "launcher_background"] } else { &["mil", "launcher_cover"] };
+    names
         .iter()
-        .map(|ext| folder.join(format!("launcher_{what}.{ext}")))
+        .flat_map(|name| IMAGES.iter().map(move |ext| folder.join(format!("{name}.{ext}"))))
         .find(|file| file.is_file())
         .or_else(from_source)
         .filter(|file| file.is_file() && IMAGES.contains(&extension(file).as_str()))
@@ -510,7 +568,8 @@ fn description(game: &Game) -> Option<String> {
         Kind::Project => godot::project_setting(&game.path, "config/description"),
         Kind::Unreal => engines::unreal_description(&game.path),
         _ => None,
-    };
+    }
+    .or_else(|| info::read(game_folder(game.kind, &game.path)?)?.description);
     game.description.clone().or_else(own).filter(|text| !text.is_empty())
 }
 
@@ -599,6 +658,7 @@ fn get_library(launcher: State<Launcher>) -> View {
                 Kind::Steam => Some("Steam"),
             },
             about: description(&game),
+            info: game_folder(game.kind, &game.path).filter(|_| game.kind != Kind::Steam).and_then(info::read),
             files: launcher.files_of(&game),
             game,
         })
@@ -1143,6 +1203,7 @@ pub fn run() {
         .setup(|app| {
             let dir = data_dir().ok_or("Windows has no folder for app data")?;
             app.asset_protocol_scope().allow_directory(dir.join("images"), false)?;
+            app.asset_protocol_scope().allow_directory(dir.join("shop"), true)?;
             let launcher = Launcher::open(dir)?;
             let icon = launcher.library.lock().unwrap().icon.clone().filter(|file| file.is_file());
             if let (Some(icon), Some(window)) = (icon, app.get_webview_window("main")) {
@@ -1151,6 +1212,7 @@ pub fn run() {
                 thread::spawn(move || logo::set_on_shortcuts(Some(&icon)));
             }
             app.manage(launcher);
+            app.manage(shop::Shop::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1179,7 +1241,11 @@ pub fn run() {
             list_steam,
             import_steam,
             launch_game,
-            stop_game
+            stop_game,
+            shop::get_shop,
+            shop::get_preview,
+            shop::install_game,
+            shop::cancel_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

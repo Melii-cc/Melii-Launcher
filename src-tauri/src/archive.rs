@@ -1,11 +1,11 @@
 //! Games that come as a .zip. They are unpacked into the launcher's own games folder, so the
 //! .zip itself isn't needed afterwards.
 
-use crate::{Kind, Launcher, Result, achievements, game_folder, identify, same_path, share::safe_name, since_epoch};
+use crate::{Game, Kind, Launcher, Result, achievements, game_folder, identify, same_path, share::safe_name, since_epoch};
 use std::{
     fs::{self, File},
     io::{self, BufReader},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     thread,
     time::Duration,
 };
@@ -17,7 +17,16 @@ const DEPTH: usize = 4;
 pub enum Unpacked {
     New(Kind, PathBuf),
     /// A newer version of the game with this id took the place of the old one.
-    Update(String),
+    Update(String, Kind, PathBuf),
+}
+
+/// What the shop knows about a .zip it downloaded.
+pub struct Listing<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub build: &'a str,
+    pub executable: Option<&'a str>,
+    pub description: &'a serde_json::Value,
 }
 
 fn text(error: impl std::fmt::Display) -> String {
@@ -90,18 +99,30 @@ fn progress_file(kind: Kind, path: &Path) -> Option<PathBuf> {
     Some(game_folder(kind, path)?.join("achievements").join(achievements::PROGRESS))
 }
 
-pub fn unpack(launcher: &Launcher, file: &Path) -> Result<Unpacked> {
+/// Unpacks a .zip that was dropped, or one the shop downloaded.
+pub fn unpack(launcher: &Launcher, file: &Path, listing: Option<&Listing>) -> Result<Unpacked> {
     let games = launcher.games_folder();
     let work = games.join(format!(".unpacking-{}", since_epoch().as_nanos()));
     fs::create_dir_all(&work).map_err(text)?;
-    let result = extract(file, &work).and_then(|_| settle(launcher, file, &games, &work));
+    let name = listing.map_or_else(|| file.file_stem().unwrap_or_default().to_string_lossy(), |listing| listing.id.into());
+    let result = extract(file, &work).and_then(|_| settle(launcher, &safe_name(&name), listing, &work));
     let _ = fs::remove_dir_all(work);
     result
 }
 
+/// The .exe the shop's catalog names, as long as that stays inside the folder.
+fn named(work: &Path, listing: &Listing) -> Option<PathBuf> {
+    let inside = Path::new(listing.executable?);
+    let safe = inside.components().all(|part| matches!(part, Component::Normal(_)));
+    Some(work.join(inside)).filter(|path| safe && path.is_file())
+}
+
 /// Moves what was unpacked to where it stays.
-fn settle(launcher: &Launcher, file: &Path, games: &Path, work: &Path) -> Result<Unpacked> {
-    let (kind, found) = locate(work)?;
+fn settle(launcher: &Launcher, name: &str, listing: Option<&Listing>, work: &Path) -> Result<Unpacked> {
+    let (kind, found) = match listing.and_then(|listing| named(work, listing)) {
+        Some(exe) => identify(&exe)?,
+        None => locate(work)?,
+    };
     let inside = found.strip_prefix(work).map_err(text)?;
     // What whoever made the .zip has unlocked isn't this player's progress.
     if let Some(progress) = progress_file(kind, &found) {
@@ -109,38 +130,49 @@ fn settle(launcher: &Launcher, file: &Path, games: &Path, work: &Path) -> Result
     }
     let place = |folder: &Path| if inside.as_os_str().is_empty() { folder.to_path_buf() } else { folder.join(inside) };
 
-    let name = safe_name(&file.file_stem().unwrap_or_default().to_string_lossy());
-    let folder = games.join(&name);
-    let known = {
-        let library = launcher.library.lock().unwrap();
-        library.games.iter().find(|game| same_path(&game.path, &place(&folder))).map(|game| game.id.clone())
+    let games = launcher.games_folder();
+    let folder = games.join(name);
+    let free = || {
+        (1..)
+            .map(|n| if n == 1 { folder.clone() } else { games.join(format!("{name} ({n})")) })
+            .find(|path| !path.exists())
+            .unwrap()
     };
-    if let Some(id) = known {
-        // Someone may have worked on an unpacked project, so that one stays as it is.
-        if !matches!(kind, Kind::Exe) {
-            return Err("It's already in your library.".into());
+    let (known, in_use) = {
+        let list = &launcher.library.lock().unwrap().games;
+        let listed = |game: &&Game| listing.is_some_and(|listing| game.shop_id.as_deref() == Some(listing.id));
+        let known = list.iter().find(listed).or_else(|| list.iter().find(|game| same_path(&game.path, &place(&folder))));
+        let in_use = list.iter().any(|game| launcher.own_folder(&game.path).is_some_and(|own| same_path(&own, &folder)));
+        (known.cloned(), in_use)
+    };
+    let (target, progress) = match &known {
+        Some(game) => {
+            // Someone may have worked on an unpacked project, so that one stays as it is.
+            if listing.is_none() && kind != Kind::Exe {
+                return Err("It's already in your library.".into());
+            }
+            if launcher.running.lock().unwrap().contains_key(&game.id) {
+                return Err("Close the game before updating it.".into());
+            }
+            (launcher.own_folder(&game.path).unwrap_or_else(free), progress_file(game.kind, &game.path))
         }
-        if launcher.running.lock().unwrap().contains_key(&id) {
-            return Err("Close the game before updating it.".into());
-        }
-        let progress = progress_file(kind, &place(&folder)).and_then(|file| fs::read(file).ok());
-        if let (Some(progress), Some(target)) = (progress, progress_file(kind, &found))
-            && target.parent().is_some_and(Path::is_dir)
-        {
-            fs::write(target, progress).map_err(text)?;
-        }
-        if folder.exists() {
-            trash::delete(&folder).map_err(|e| format!("Couldn't move the files to the Recycle Bin: {e}"))?;
-        }
-        move_folder(work, &folder).map_err(text)?;
-        return Ok(Unpacked::Update(id));
+        // The game was taken out of the library, but its files stayed.
+        None if listing.is_some() && folder.exists() && !in_use => (folder.clone(), progress_file(kind, &place(&folder))),
+        None => (free(), None),
+    };
+    if let (Some(progress), Some(to)) = (progress.and_then(|file| fs::read(file).ok()), progress_file(kind, &found))
+        && to.parent().is_some_and(Path::is_dir)
+    {
+        fs::write(to, progress).map_err(text)?;
     }
-    let target = (1..)
-        .map(|n| if n == 1 { folder.clone() } else { games.join(format!("{name} ({n})")) })
-        .find(|path| !path.exists())
-        .unwrap();
+    if target.exists() {
+        trash::delete(&target).map_err(|e| format!("Couldn't move the files to the Recycle Bin: {e}"))?;
+    }
     move_folder(work, &target).map_err(text)?;
-    Ok(Unpacked::New(kind, place(&target)))
+    Ok(match known {
+        Some(game) => Unpacked::Update(game.id, kind, place(&target)),
+        None => Unpacked::New(kind, place(&target)),
+    })
 }
 
 #[cfg(test)]
@@ -200,6 +232,45 @@ mod tests {
         let reasons: Vec<_> = result.skipped.iter().map(|skipped| skipped.reason.as_str()).collect();
         assert!(reasons[0].contains("several") && reasons[1].starts_with("No .exe") && reasons[2].starts_with("Couldn't unpack"));
         assert_eq!(fs::read_dir(&games).unwrap().count(), 2, "nothing half unpacked stays behind");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn adds_games_from_the_shop() {
+        let root = std::env::temp_dir().join(format!("launcher-shop-{}", since_epoch().as_nanos()));
+        let launcher = Launcher::open(root.join("data")).unwrap();
+        let folder = launcher.games_folder().join("demo");
+        let manifest = r#"{"achievements": [{"id": "a", "title": "A"}]}"#;
+        let listing = |build| Listing { id: "demo", title: "The Demo", build, executable: Some("Demo/Demo.exe"), description: &serde_json::Value::Null };
+        let zip = root.join("download.zip");
+        make(&zip, &[
+            ("Demo/Demo.exe", "one"),
+            ("Demo/Server.exe", "another one"),
+            ("Demo/bgl.webp", "picture"),
+            ("Demo/launcher_background.png", "old picture"),
+            ("Demo/achievements/manifest.json", manifest),
+        ]);
+        let (id, updated) = launcher.add_from_shop(&zip, &listing("1")).unwrap();
+        let game = launcher.game(&id).unwrap();
+        assert_eq!((updated, game.name.as_str(), &game.path), (false, "The Demo", &folder.join("Demo/Demo.exe")));
+        assert_eq!((game.shop_id.as_deref(), game.shop_build.as_deref()), (Some("demo"), Some("1")));
+        assert_eq!(fs::read(game.game_background.unwrap()).unwrap(), b"picture", "bgl wins");
+
+        // An update keeps what was unlocked, even if the game sits elsewhere in the .zip
+        let progress = folder.join("Demo/achievements/progress.json");
+        fs::write(&progress, r#"{"unlocked": {"a": "2026-12-30T14:30:00Z"}}"#).unwrap();
+        make(&zip, &[("New.exe", "two"), ("achievements/manifest.json", manifest)]);
+        assert_eq!(launcher.add_from_shop(&zip, &listing("2")).unwrap(), (id.clone(), true));
+        let game = launcher.game(&id).unwrap();
+        assert_eq!((&game.path, game.shop_build.as_deref()), (&folder.join("New.exe"), Some("2")));
+        let list = achievements::list(&achievements::existing_folder(&game).unwrap()).unwrap();
+        assert!(list[0].unlocked.is_some());
+
+        // Forgotten by the library, but still there: the same folder is used again
+        launcher.library.lock().unwrap().games.clear();
+        let (id, updated) = launcher.add_from_shop(&zip, &listing("2")).unwrap();
+        assert!(!updated && launcher.game(&id).unwrap().path == folder.join("New.exe"));
+        assert_eq!(fs::read_dir(launcher.games_folder()).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 }

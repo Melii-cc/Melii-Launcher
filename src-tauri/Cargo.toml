@@ -1,6 +1,6 @@
 [package]
 name = "melii-launcher"
-version = "0.10.0"
+version = "0.12.0"
 description = "A pretty launcher for Godot games and other .exe files"
 edition = "2024"
 
@@ -27,7 +27,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 trash = "5"
 winreg = "0.56"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
-
+sha2 = "0.11"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

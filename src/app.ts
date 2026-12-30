@@ -11,6 +11,7 @@ import { language, LANGUAGES, locale, setLanguage, t, translate } from "./i18n";
 import { startIntro, type Step } from "./intro";
 import { CALM, fades, glide, moves, openCurtain, unfold } from "./motion";
 import { applyPrefs, COLORS, PERFORMANCE, prefs, savePrefs, type Color, type Performance } from "./prefs";
+import { createShop, inLanguage, releaseDate, starsEl, type Info } from "./shop";
 import { ding, sound, START_SOUNDS, startSound } from "./sounds";
 import type { Text } from "./strings";
 import { paintWall, WALLS } from "./walls";
@@ -43,6 +44,13 @@ interface Game {
   added: number;
   source: string | null;
   files: string[];
+  /** Which game of the shop this is, and which build of it. */
+  shopId: string | null;
+  shopBuild: string | null;
+  /** The shop's description, for each language. */
+  shopText: Record<string, string> | string | null;
+  /** What the game's own info file says. */
+  info: Info | null;
 }
 
 interface Group {
@@ -92,7 +100,7 @@ interface SteamGame {
   added: boolean;
 }
 
-type Page = "home" | "library" | "settings";
+type Page = "home" | "library" | "shop" | "settings";
 
 /** Games that can be opened in their engine's editor. */
 const PROJECTS: Partial<Record<Game["kind"], string>> = { project: "Godot", unity: "Unity", unreal: "Unreal" };
@@ -258,8 +266,10 @@ function select(id: string) {
 
 /** Switches between the game's first screen and the details below it. */
 function showDetails(open: boolean) {
-  if (open === (document.body.dataset.view === "details")) return;
-  document.body.dataset.view = open ? "details" : "main";
+  // At the start neither is set yet, and the page would show both on top of each other.
+  const view = open ? "details" : "main";
+  if (document.body.dataset.view === view) return;
+  document.body.dataset.view = view;
   $("details").inert = !open;
   $("details").scrollTop = 0;
   $("hero").inert = open;
@@ -319,14 +329,23 @@ function render() {
   renderGrid();
   renderFolder();
   renderSettings();
+  shop.render();
   void renderBackdrop();
 }
 
+const shop = createShop<Game>({
+  games: () => library.games,
+  play: (game) => void play(game),
+  refresh,
+  toast,
+});
+
 function renderNav() {
-  for (const id of ["home", "library", "settings"]) $(id).inert = page() !== id;
+  for (const id of ["home", "library", "shop", "settings"]) $(id).inert = page() !== id;
   $("nav-library").setAttribute("aria-pressed", String(page() === "library"));
+  $("nav-shop").setAttribute("aria-pressed", String(page() === "shop"));
   $("profile").setAttribute("aria-pressed", String(page() === "settings"));
-  $<HTMLButtonElement>("nav-delete").disabled = !selected();
+  $<HTMLButtonElement>("nav-delete").disabled = !selected() || page() === "shop";
   const game = selected();
   $("nav-delete").title = game ? t("Delete {0}", game.name) : t("Delete this game");
 }
@@ -361,11 +380,12 @@ function renderHero() {
   $("hero").replaceChildren(
     el("div", { className: "tag-row" }, tagEl(game), game.source && el("span", { className: "tag" }, game.source)),
     title("h1", "", game),
-    el("p", { className: "about" }, game.missing ? t("This game was moved or deleted: {0}", game.path) : game.about),
+    el("p", { className: "about" }, game.missing ? t("This game was moved or deleted: {0}", game.path) : game.about || inLanguage(game.shopText)),
     el(
       "div",
       { className: "actions" },
       main,
+      starsEl(game.info?.review),
       customize,
     ),
   );
@@ -400,6 +420,8 @@ function renderDetails() {
         fact(t("Played"), playTime(game.playSeconds)),
         fact(t("Last played"), lastPlayed(game.lastPlayed)),
         fact(t("Added"), dateOf(game.added)),
+        game.info?.developer && fact(t("Developer"), game.info.developer),
+        game.info?.released && fact(t("Release date"), releaseDate(game.info.released)),
       ),
       el(
         "div",
@@ -585,6 +607,15 @@ function renderList() {
   );
 }
 
+function tileArt(game: Game) {
+  const art = image(coverOf(game), "art");
+  // A game's own square picture often has its name in it, right up to the edge.
+  if (!game.cover && game.gameCover) {
+    art.onload = () => art.classList.toggle("square", Math.abs(art.naturalWidth / art.naturalHeight - 1) < 0.1);
+  }
+  return art;
+}
+
 function tile(game: Game) {
   const card = gameCard(
     game,
@@ -595,7 +626,7 @@ function tile(game: Game) {
       select(game.id);
       show("home");
     },
-    image(coverOf(game), "art"),
+    tileArt(game),
     !hasOwnImage(game) && game.icon && image(convertFileSrc(game.icon), "badge"),
     el("span", { className: "tile-text" }, tagEl(game), title("span", "name", game)),
     game.favorite && iconEl("star"),
@@ -1032,6 +1063,11 @@ function avatarContent() {
   return library.avatar ? image(convertFileSrc(library.avatar), "") : iconEl("person");
 }
 
+/** The library and the shop share their background. */
+function paintWalls(wall: string, picture: string | null) {
+  for (const id of ["wall", "shop-wall"]) paintWall($(id), wall, picture);
+}
+
 function renderSettings() {
   $("profile").replaceChildren(avatarContent());
   $("avatar-preview").replaceChildren(avatarContent());
@@ -1042,7 +1078,7 @@ function renderSettings() {
   const picture = file(library.libraryBackground);
   if (!localStorage.getItem("wall")) prefs.wall = picture ? "picture" : "plain";
   if (prefs.wall === "picture" && !picture) prefs.wall = "plain";
-  paintWall($("wall"), prefs.wall, picture);
+  paintWalls(prefs.wall, picture);
   renderWalls(picture);
   $("library-clear").hidden = !picture;
   $("logo-preview").replaceChildren(image(logoUrl(), ""));
@@ -1179,7 +1215,7 @@ function renderWalls(picture: string | null) {
     (name) => {
       prefs.wall = name;
       wallChoices = `${picture} ${name}`;
-      paintWall($("wall"), name, picture);
+      paintWalls(name, picture);
     },
   );
 }
@@ -1660,6 +1696,11 @@ $("maximize").onclick = () => appWindow.toggleMaximize();
 $("close").onclick = () => appWindow.close();
 $("profile").onclick = () => show(page() === "settings" ? "library" : "settings");
 $("nav-library").onclick = () => show("library");
+$("nav-shop").onclick = () => {
+  if (page() === "shop") shop.close();
+  show("shop");
+  void shop.load();
+};
 $("nav-import").onclick = showImport;
 $("nav-delete").onclick = () => {
   const game = selected();
@@ -1831,6 +1872,7 @@ document.addEventListener("keydown", (event) => {
   if (introducing()) return;
   if (document.querySelector("[popover]:popover-open, dialog[open]")) return;
   if (event.key === "Escape" && picked.size) return clearPicked();
+  if (event.key === "Escape" && page() === "shop" && shop.close()) return;
   if (event.key === "Escape") return show("library");
   if (event.ctrlKey && event.key === "f") {
     event.preventDefault();
@@ -1838,7 +1880,7 @@ document.addEventListener("keydown", (event) => {
     return $("search").focus();
   }
   const target = event.target as HTMLElement;
-  if (target.matches("input, select, textarea") || page() === "settings") return;
+  if (target.matches("input, select, textarea") || page() === "settings" || page() === "shop") return;
 
   if (page() === "home" && !event.ctrlKey && !event.altKey && !event.metaKey) {
     const direction = { a: -1, d: 1, arrowleft: -1, arrowright: 1 }[event.key.toLowerCase()];

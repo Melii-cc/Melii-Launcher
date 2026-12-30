@@ -39,6 +39,8 @@ struct Manifest {
 struct Entry {
     id: String,
     title: Option<String>,
+    /// Some games call the title this instead.
+    name: Option<String>,
     description: Option<String>,
     icon: Option<String>,
     #[serde(default)]
@@ -135,7 +137,7 @@ fn load(folder: &Path) -> Result<Vec<(String, Achievement)>> {
             // A secret doesn't give away its name or picture either.
             let shown = |text: Option<String>| text.filter(|_| !hidden);
             let achievement = Achievement {
-                name: shown(Some(entry.title.unwrap_or_else(|| entry.id.clone()))).unwrap_or_default(),
+                name: shown(Some(entry.title.or(entry.name).unwrap_or_else(|| entry.id.clone()))).unwrap_or_default(),
                 description: shown(entry.description).unwrap_or_default(),
                 icon: shown(entry.icon).and_then(|name| icon(folder, &name)),
                 unlocked,
@@ -258,7 +260,7 @@ mod tests {
         fs::write(folder.join("icons/a.png"), "png").unwrap();
         fs::write(root.join("private.png"), "png").unwrap();
         let manifest = r#"{"game_id": "x", "achievements": [
-            {"id": "a", "title": "First", "description": "Do it", "icon": "icons/a.png", "hidden": false},
+            {"id": "a", "name": "First", "description": "Do it", "icon": "icons/a.png", "hidden": false},
             {"id": "b", "title": "Secret", "description": "Shh", "icon": "icons/a.png", "hidden": true},
             {"id": "c", "icon": "../private.png"}]}"#;
         fs::write(folder.join(MANIFEST), format!("\u{feff}{manifest}")).unwrap();

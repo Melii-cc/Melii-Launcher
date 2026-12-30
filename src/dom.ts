@@ -16,6 +16,7 @@ const ICONS: Record<string, string> = {
   close: '<path d="m7 7 10 10m0-10L7 17"/>',
   grid: '<g fill="currentColor" stroke="none"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></g>',
   import: '<path class="fall" d="M12 4v11m-4.500-4.500L12 15l4.500-4.500"/><path d="M4.500 15.500V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.500"/>',
+  shop: '<path d="M5.500 8.500h13l1 11h-15z"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>',
   trash: '<path class="lid" d="M5 7h14M9.500 7V4.500h5V7"/><path d="m7 7 1 12.500h8L17 7"/>',
   reset: '<path d="M5 12a7 7 0 1 0 2.200-5.100L5 9m0-4.500V9h4.500"/>',
   star: '<path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.800z"/>',

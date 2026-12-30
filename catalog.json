@@ -1,0 +1,17 @@
+{
+  "games": [
+    {
+      "id": "sanskrit",
+      "title": "Sanskrit",
+      "category": "melii",
+      "description": {
+        "en": "A small, gloomy game by Melii. Find every coin and item, and make it to the end.",
+        "de": "Ein kleines, düsteres Spiel von Melii. Finde alle Münzen und Gegenstände und schaff es bis zum Ende.",
+        "fr": "Un petit jeu sombre de Melii. Trouve toutes les pièces et tous les objets, et va jusqu'au bout.",
+        "pl": "Mała, mroczna gra od Melii. Znajdź wszystkie monety i przedmioty i dotrwaj do końca.",
+        "ja": "Meliiによる小さくて薄暗いゲーム。すべてのコインとアイテムを見つけて、最後までたどり着こう。"
+      },
+      "repository": "Melii-cc/Sanskrit"
+    }
+  ]
+}

@@ -275,12 +275,14 @@ header {
 
 [data-page="home"] #home,
 [data-page="library"] #library,
+[data-page="shop"] #shop,
 [data-page="settings"] #settings {
   visibility: visible;
   opacity: 1;
 }
 
 [data-page="library"] #stats,
+[data-page="shop"] #stats,
 [data-page="settings"] #stats {
   display: none;
 }
@@ -2157,6 +2159,7 @@ progress:indeterminate::-webkit-progress-bar {
 
 /* Nothing moves out of sight or while a game needs the computer */
 body:not([data-page="library"]) #wall i,
+body:not([data-page="shop"]) #shop-wall i,
 body:not([data-page="settings"]) #walls i,
 .busy .wall i,
 .busy #backdrop img {
@@ -2537,7 +2540,7 @@ body:not([data-page="settings"]) #walls i,
   z-index: 10;
 }
 
-.introducing :is(#profile, #stats, #rail, #home, #library, #settings) {
+.introducing :is(#profile, #stats, #rail, #home, #library, #shop, #settings) {
   visibility: hidden;
 }
 
@@ -2717,4 +2720,223 @@ body:not([data-page="settings"]) #walls i,
 .card-head button:disabled {
   opacity: 0.45;
   pointer-events: none;
+}
+
+/* Shop */
+
+#offers {
+  flex: 1;
+  min-height: 0;
+  margin: 2px -8px 0;
+  padding: 8px 8px 40px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#offers section + section {
+  margin-top: 30px;
+}
+
+.offer-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 26px 22px;
+}
+
+.offer {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 5px;
+  white-space: normal;
+  text-align: left;
+  border-radius: 14px;
+}
+
+.offer-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+.offer-art img,
+.offer-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.offer-art progress {
+  position: absolute;
+  inset: auto 12px 12px;
+  width: auto;
+}
+
+.ribbon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 11px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-main);
+  background: var(--main);
+}
+
+.offer-name {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.offer-none {
+  color: var(--muted);
+}
+
+.stars {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  font-size: 18px;
+  line-height: 0;
+}
+
+.stars > span {
+  display: flex;
+  width: max-content;
+}
+
+.stars .icon {
+  flex: none;
+  padding-right: 0.16em;
+}
+
+.stars svg {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
+.stars .unfilled {
+  color: #85858d;
+}
+
+.stars .filled {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  color: #ffc83d;
+}
+
+/* A game's own page in the shop */
+
+#shop.in-page .sheet-bar {
+  display: none;
+}
+
+.offer-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.offer-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.offer-head h2 {
+  font-size: calc(44px * var(--title-scale));
+  line-height: 1.15;
+  color: var(--main);
+}
+
+.offer-head .round {
+  width: 44px;
+  height: 44px;
+  background: var(--ink);
+}
+
+.offer-main {
+  display: grid;
+  gap: 14px;
+}
+
+.offer-picture {
+  height: min(43vh, 56vw);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+.offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 20px;
+  min-height: 58px;
+}
+
+:is(.offer-actions, #hero .actions) .stars {
+  font-size: 26px;
+}
+
+.offer-about {
+  max-width: 70ch;
+  font-size: 17px;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.offer-page aside {
+  display: grid;
+  gap: 18px;
+}
+
+.offer-progress {
+  display: grid;
+  gap: 8px;
+  width: 240px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Square pictures aren't cut: they fade into the dark part with the name */
+
+.tile .art.square {
+  position: absolute;
+  inset: 0 0 auto;
+  height: auto;
+  aspect-ratio: 1;
+  mask-image: linear-gradient(to top, transparent, #000 22%);
+}
+
+.tile:has(.art.square) {
+  background: var(--ink);
+}
+
+:root:not([data-performance="low"]) .offer-art img {
+  transition: scale 0.6s var(--calm);
+  animation: fade 0.35s;
+}
+
+:root[data-performance="high"] {
+  & .offer:hover .offer-art img {
+    scale: 1.05;
+  }
+
+  & .entering .offer {
+    animation: rise 0.45s both var(--calm);
+    animation-delay: calc(min(sibling-index(), 14) * 28ms);
+  }
 }
