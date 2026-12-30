@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Melii Launcher</title>
+    <link rel="stylesheet" href="/src/theme.css" />
+    <script type="module" src="/src/app.ts"></script>
+  </head>
+  <body data-page="library">
+    <div id="curtain" aria-hidden="true"><img alt="" /><p class="title"></p></div>
+    <section id="intro" aria-label="Welcome"></section>
+    <div id="backdrop" aria-hidden="true"></div>
+
+    <header data-tauri-drag-region>
+      <button id="profile" title="Profile and settings" aria-label="Profile and settings"></button>
+      <div class="spacer" data-tauri-drag-region></div>
+      <div id="stats" class="pill"></div>
+      <div class="pill window-buttons">
+        <button id="maximize" title="Maximize" aria-label="Maximize" data-icon="maximize"></button>
+        <button id="minimize" title="Minimize" aria-label="Minimize" data-icon="minimize"></button>
+        <button id="close" title="Close" aria-label="Close" data-icon="close"></button>
+      </div>
+    </header>
+
+    <nav id="rail" class="pill" aria-label="Main">
+      <button id="nav-library" title="Library" aria-label="Library" data-icon="grid"></button>
+      <button id="nav-import" title="Add games" aria-label="Add games" data-icon="import"></button>
+      <button id="nav-delete" title="Delete this game" aria-label="Delete this game" data-icon="trash"></button>
+    </nav>
+
+    <main id="home" class="page">
+      <div id="scroll">
+        <div class="first">
+          <section id="hero"></section>
+          <button id="previous" class="arrow" title="Previous game (A)" aria-label="Previous game" data-icon="left"></button>
+          <button id="next" class="arrow" title="Next game (D)" aria-label="Next game" data-icon="right"></button>
+        </div>
+        <section id="details" aria-label="Details"></section>
+        <button id="more" class="text"></button>
+      </div>
+      <section id="list" aria-label="Your games"></section>
+      <button id="star" data-icon="star"></button>
+    </main>
+
+    <section id="library" class="page sheet" aria-labelledby="library-title">
+      <div id="wall" class="wall" aria-hidden="true"></div>
+      <div class="sheet-bar">
+        <h1 id="library-title">Library</h1>
+        <div class="spacer"></div>
+        <label class="search">
+          <span data-icon="search"></span>
+          <input id="search" type="search" placeholder="Search library" aria-label="Search library" spellcheck="false" />
+        </label>
+        <div id="sort"></div>
+      </div>
+      <div class="tabs">
+        <button id="tab-all" aria-pressed="true">All games</button>
+        <button id="tab-favorites" aria-pressed="false">Favorites</button>
+      </div>
+      <div id="grid"></div>
+      <div id="picker" class="pill" role="toolbar" aria-label="Selected games"></div>
+    </section>
+
+    <section id="settings" class="page sheet" aria-labelledby="settings-title">
+      <div class="sheet-bar"><h1 id="settings-title">Settings</h1></div>
+      <div id="sections" class="tabs">
+        <button data-section="general">General</button>
+        <button data-section="look">Look</button>
+        <button data-section="sounds">Sound</button>
+        <button data-section="games">Games</button>
+        <button data-section="advanced">Advanced</button>
+      </div>
+      <div class="settings" id="general">
+        <div class="setting">
+          <h2>Your name</h2>
+          <div><input id="name" class="line" maxlength="24" placeholder="Name" aria-label="Your name" spellcheck="false" autocomplete="off" /></div>
+        </div>
+        <div class="setting">
+          <h2>Profile picture</h2>
+          <div class="row">
+            <span id="avatar-preview"></span>
+            <button id="avatar-pick" class="dark">Change picture</button>
+            <button id="avatar-clear" class="plain">Remove</button>
+          </div>
+        </div>
+        <div class="setting">
+          <h2>Start with Windows</h2>
+          <div><input id="autostart" type="checkbox" role="switch" aria-label="Start with Windows" /></div>
+        </div>
+        <div class="setting">
+          <h2 id="performance-title">Performance</h2>
+          <div id="performance" class="choices" role="radiogroup" aria-labelledby="performance-title"></div>
+        </div>
+      </div>
+      <div class="settings" id="look">
+        <div class="setting">
+          <h2 id="color-title">Main color</h2>
+          <div id="colors" class="choices" role="radiogroup" aria-labelledby="color-title"></div>
+        </div>
+        <div class="setting">
+          <h2 id="font-title">Title font</h2>
+          <div id="fonts" class="choices" role="radiogroup" aria-labelledby="font-title"></div>
+        </div>
+        <div class="setting">
+          <h2 id="wall-title">Library background</h2>
+          <div>
+            <div id="walls" class="choices" role="radiogroup" aria-labelledby="wall-title"></div>
+            <div class="row">
+              <button id="library-pick" class="dark">Choose picture or GIF</button>
+              <button id="library-clear" class="plain">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="settings" id="sounds">
+        <div class="setting">
+          <h2>Sound effects</h2>
+          <div class="row">
+            <input id="sound" type="checkbox" role="switch" aria-label="Sound effects" />
+            <input id="volume" type="range" min="5" max="100" aria-label="Sound volume" />
+          </div>
+        </div>
+        <div class="setting">
+          <h2>Game start sound</h2>
+          <div class="row">
+            <div id="starts"></div>
+            <button id="start-import" class="dark">Import sound</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings" id="games">
+        <div class="setting">
+          <h2>Steam</h2>
+          <div><button id="steam-import" class="dark">Import Steam games</button></div>
+        </div>
+        <div class="setting">
+          <h2>Godot</h2>
+          <div>
+            <p id="godot-path"></p>
+            <button id="godot-pick" class="dark">Choose Godot .exe</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings" id="advanced">
+        <div class="setting">
+          <h2>Language</h2>
+          <div id="language"></div>
+        </div>
+        <div class="setting">
+          <h2>Launcher icon</h2>
+          <div class="row">
+            <span id="logo-preview"></span>
+            <div>
+              <p>Shows when the launcher opens, in the taskbar and on its shortcuts.</p>
+              <div class="row">
+                <button id="logo-pick" class="dark">Change icon</button>
+                <button id="logo-clear" class="plain">Reset</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="setting">
+          <h2>Send to a friend</h2>
+          <div>
+            <p>Makes a setup file of this launcher in your Downloads folder, with your Godot games if you like.</p>
+            <button id="share" class="dark">Create setup</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="launch" aria-hidden="true"><div class="veil"></div><p class="title"></p></div>
+    <div id="menu" popover role="menu"></div>
+    <div id="toasts" role="status"></div>
+    <dialog id="folder" aria-label="Folder"></dialog>
+    <dialog id="dialog"></dialog>
+  </body>
+</html>

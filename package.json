@@ -1,0 +1,28 @@
+{
+  "name": "melii-launcher",
+  "private": true,
+  "version": "0.10.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource-variable/source-serif-4": "^6.0.2",
+    "@fontsource/caveat-brush": "^6.0.0",
+    "@fontsource/cinzel": "^6.0.0",
+    "@fontsource/creepster": "^6.0.0",
+    "@fontsource/noto-serif-jp": "^6.0.1",
+    "@fontsource/orbitron": "^6.0.0",
+    "@fontsource/press-start-2p": "^6.0.0",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  }
+}
